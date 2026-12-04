@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D English Room – Personality Words</title>
+<style>
+  :root{--bg:#1d2433;--panel:#ffffff;--ink:#2b2b3a;--acc:#4f5bd5;--ok:#2e9e5b;--bad:#d64545}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+  canvas{display:block;touch-action:none}
+  #hud{position:fixed;top:0;left:0;right:0;padding:10px 14px;color:#fff;display:flex;justify-content:space-between;gap:10px;pointer-events:none;font-family:system-ui,sans-serif;font-size:14px}
+  #hud b{font-size:18px}#hud{text-shadow:0 1px 4px #0008}#info{max-width:45%;text-align:right}
+  #nav{position:fixed;bottom:12px;left:0;right:0;display:flex;justify-content:center;gap:8px;flex-wrap:wrap;padding:0 8px}
+  #nav button{font:600 14px system-ui,sans-serif;padding:10px 14px;border:0;border-radius:999px;background:var(--panel);color:var(--ink);cursor:pointer;box-shadow:0 2px 8px #0005}
+  #nav button:hover{background:var(--acc);color:#fff}
+  #modal{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;padding:14px}
+  #box{background:var(--panel);color:var(--ink);max-width:620px;width:100%;max-height:90vh;overflow:auto;border-radius:16px;padding:20px 22px;font-family:system-ui,sans-serif;position:relative}
+  #box h2{margin:0 0 4px;}
+  #box .sub{color:#666;margin:0 0 14px;font-size:14px}
+  #x{position:absolute;top:10px;right:14px;border:0;background:none;font-size:26px;cursor:pointer;color:var(--ink)}
+  .q{margin:0 0 14px;padding:10px 12px;background:#fff;border-radius:10px;border:1px solid #e6dcc8}
+  .q p{margin:0 0 8px;font-weight:600}
+  .opt{display:block;width:100%;text-align:left;margin:4px 0;padding:8px 10px;border:1px solid #d8ccb4;border-radius:8px;background:#fffdf7;cursor:pointer;font:inherit}
+  .opt.sel{border-color:var(--acc);background:#e8eaff}
+  .opt.ok{background:#d6f2e1;border-color:var(--ok)}
+  .opt.bad{background:#f8d9d9;border-color:var(--bad)}
+  select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid #bbb}
+  select.ok{background:#d6f2e1;border-color:var(--ok)} select.bad{background:#f8d9d9;border-color:var(--bad)}
+  .btn{font:600 15px system-ui,sans-serif;padding:10px 18px;border:0;border-radius:10px;background:var(--acc);color:#fff;cursor:pointer;margin-right:6px}
+  .btn.alt{background:#6b7280}
+  #score{font-weight:700;margin-top:10px}
+  .big{font:600 20px system-ui,sans-serif;margin:14px 0}
+  .bank{background:#fff;border:1px dashed #c9b98f;border-radius:8px;padding:8px 10px;margin-bottom:12px}
+</style>
+</head>
+<body>
+<div id="hud"><div><b>3D English Room</b><br>Drag to look · Click cards · Click the teacher</div><div id="info"></div></div>
+<div id="nav">
+  <button data-v="0">🎓 Board</button>
+  <button data-v="1.5708">📚 Words</button>
+  <button data-m="quiz">📝 Task 1: Meanings</button>
+  <button data-m="fill">✏️ Exercise 2: Complete</button>
+  <button data-m="speak">🎤 Speaking</button>
+  <button data-m="list">📖 Word list</button>
+</div>
+<div id="modal"><div id="box"><button id="x" aria-label="Close">×</button><div id="content"></div></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* ============ DATA — edit freely ============ */
+const WORDS = [
+  ["Stubborn","Қырсық"],["Reliable","Сенімді"],["Ambitious","Өршіл, мақсатшыл"],
+  ["Generous","Жомарт"],["Selfish","Өзімшіл"],["Humble","Қарапайым"],
+  ["Sensitive","Сезімтал"],["Witty","Әзілқой, тапқыр"],["Hardworking","Еңбекқор"],
+  ["Impulsive","Асығыс шешім қабылдайтын"]
+];
+// first option in each list is the correct one (they are shuffled on screen)
+const QUIZ = [
+  ["Reliable",["Someone you can trust","Someone who gives up easily","Someone who talks too much"]],
+  ["Stubborn",["Unwilling to change your opinion","Always generous","Very shy"]],
+  ["Humble",["Not proud or arrogant","Always angry","Very ambitious"]],
+  ["Witty",["Good at making clever jokes","Very patient","Unfriendly"]],
+  ["Impulsive",["Making decisions without thinking enough","Carefully planned","Always calm"]]
+];
+const BANK = ["ambitious","selfish","patient","reliable","outgoing"];
+const FILL = [
+  ["My best friend is very "," . I can always trust her.","reliable"],
+  ["My sister is "," . She wants to become a successful businesswoman.","ambitious"],
+  ["You need to be "," when you teach children.","patient"],
+  ["He is quite "," and enjoys talking to strangers.","outgoing"],
+  ["Don't be "," . Think about other people's feelings.","selfish"]
+];
+const SPEAK = [
+  "How would you describe your personality?",
+  "Are you an introverted or an outgoing person?",
+  "What personality traits do you value in your friends?",
+  "Do you think people's personalities change over time?",
+  "What personality trait would you like to develop?"
+];
+
+/* ============ helpers ============ */
+const $ = s => document.querySelector(s);
+const shuffle = a => a.map(v=>[Math.random(),v]).sort((x,y)=>x[0]-y[0]).map(x=>x[1]);
+function say(t){ try{ speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(t); u.lang="en-US"; u.rate=.9; speechSynthesis.speak(u);}catch(e){} }
+
+/* ============ 3D scene ============ */
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0xdfe7ee);
+const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,100);
+camera.position.set(0,1.7,1);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+document.body.prepend(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff,0xb8c4cf,.9));
+const sun=new THREE.DirectionalLight(0xfff4e0,.55); sun.position.set(8,6,2); scene.add(sun);
+
+const W=12,H=4.6,D=12;
+const M=c=>new THREE.MeshLambertMaterial({color:c,side:THREE.DoubleSide});
+function plane(w,h,m,x,y,z,ry=0,rx=0){const p=new THREE.Mesh(new THREE.PlaneGeometry(w,h),m);p.position.set(x,y,z);p.rotation.set(rx,ry,0);scene.add(p);return p;}
+function box(w,h,d,c,x,y,z,parent=scene){const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),typeof c==="number"?M(c):c);b.position.set(x,y,z);parent.add(b);return b;}
+function rr(g,x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();}
+function card(lines,bg,fg,w=512,h=320){
+  const c=document.createElement("canvas");c.width=w;c.height=h;const g=c.getContext("2d");
+  g.fillStyle=bg;rr(g,0,0,w,h,26);g.fill();
+  g.fillStyle=fg;g.textAlign="center";g.textBaseline="middle";
+  let y=(h-lines.reduce((a,l)=>a+l[1]*1.2,0))/2;
+  lines.forEach(([t,fs])=>{let s=fs;g.font=`700 ${s}px system-ui,sans-serif`;while(g.measureText(t).width>w-48&&s>14){s-=2;g.font=`700 ${s}px system-ui,sans-serif`;}
+    g.fillText(t,w/2,y+fs*.6);y+=fs*1.2;});
+  const t=new THREE.CanvasTexture(c);t.anisotropy=4;return t;
+}
+const cmat=t=>new THREE.MeshBasicMaterial({map:t,transparent:true});
+
+// room shell: wood floor, white ceiling, teal "vocabulary" wall
+const wc=document.createElement("canvas");wc.width=wc.height=512;{const g=wc.getContext("2d");
+  for(let i=0;i<8;i++){g.fillStyle=`hsl(32,${34+Math.random()*8}%,${64+Math.random()*7}%)`;g.fillRect(0,i*64,512,64);g.fillStyle="#0002";g.fillRect(0,i*64,512,2);
+    for(let j=0;j<3;j++)g.fillRect((i*173+j*211)%512,i*64,2,64);}}
+const wood=new THREE.CanvasTexture(wc);wood.wrapS=wood.wrapT=THREE.RepeatWrapping;wood.repeat.set(4,4);
+plane(W,D,new THREE.MeshLambertMaterial({map:wood}),0,0,0,0,-Math.PI/2);
+plane(W,D,M(0xffffff),0,H,0,0,Math.PI/2);
+plane(W,H,M(0xeef1f4),0,H/2,-D/2);
+plane(W,H,M(0xeef1f4),0,H/2,D/2,Math.PI);
+plane(D,H,M(0x2b5d62),-W/2,H/2,0,Math.PI/2);
+plane(D,H,M(0xeef1f4),W/2,H/2,0,-Math.PI/2);
+const lightM=new THREE.MeshBasicMaterial({color:0xffffff});
+[[-2.5,-2.5],[2.5,-2.5],[-2.5,2.5],[2.5,2.5]].forEach(([x,z])=>box(2.4,.04,.5,lightM,x,H-.03,z));
+
+// window (right wall) + low bench
+const sk=document.createElement("canvas");sk.width=512;sk.height=256;{const g=sk.getContext("2d");
+  const gr=g.createLinearGradient(0,0,0,256);gr.addColorStop(0,"#8ec5fc");gr.addColorStop(1,"#e8f6ff");g.fillStyle=gr;g.fillRect(0,0,512,256);
+  g.fillStyle="#9fb4c8";for(let x=0;x<512;x+=48){const h=60+Math.random()*90;g.fillRect(x,256-h,40,h);}}
+plane(6,2.6,new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(sk)}),W/2-.03,2.6,0,-Math.PI/2);
+[1.3,3.9].forEach(y=>box(.08,.08,6.1,0x222831,W/2-.05,y,0));
+[-3.05,-1,1,3.05].forEach(z=>box(.08,2.7,.07,0x222831,W/2-.05,2.6,z));
+box(.6,.45,5.6,0xffffff,W/2-.35,.22,0);
+
+// back wall: smart board + 3 activity tiles
+box(5.7,2.3,.08,0x1b2430,1.2,2.85,-D/2+.04);
+plane(5.4,2.2,new THREE.MeshBasicMaterial({map:card([["Personality Words",96],["Click a card · pick an activity below",40]],"#14202e","#ffffff",1024,420)}),1.2,2.85,-D/2+.1);
+const clickable=[];
+function tile(l,mode,bg,x){const p=new THREE.Mesh(new THREE.PlaneGeometry(1.75,1.09),cmat(card(l,bg,"#fff")));
+  p.position.set(x,1.05,-D/2+.05);p.userData={type:"mode",mode};scene.add(p);clickable.push(p);}
+tile([["📝",90],["Task 1",56],["Meanings",40]],"quiz","#6d5bd0",-.5);
+tile([["✏️",90],["Exercise 2",52],["Complete",40]],"fill","#12908e",1.3);
+tile([["🎤",90],["Speaking",56],["Practice",40]],"speak","#e8833a",3.1);
+
+// vocabulary wall (left): 2 x 5 grid of flip cards
+const COLORS=["#e8833a","#3b6ea5","#8e5ea2","#2e9e5b","#c0394b"];
+plane(5.2,.5,new THREE.MeshBasicMaterial({map:card([["VOCABULARY  ·  click a card to flip",34]],"#00000000","#ffffff",1024,100),transparent:true}),-W/2+.05,4.0,0,Math.PI/2);
+const words=[];
+WORDS.forEach(([en,kk],i)=>{
+  const row=i<5?0:1,k=i%5;
+  const p=new THREE.Mesh(new THREE.PlaneGeometry(1.7,1.06),cmat(null));
+  const front=card([[en,64]],COLORS[i%5],"#fff"),back=card([[kk,52],["("+en+")",30]],"#ffffff","#1b2430");
+  p.material.map=front;p.position.set(-W/2+.05,row?1.7:3.0,(k-2)*1.95);p.rotation.y=Math.PI/2;
+  p.userData={type:"word",en,kk,flip:false,anim:false,p:0,sw:false,front,back};
+  scene.add(p);clickable.push(p);words.push(p);
+});
+
+// teacher (Ms. Tursynova)
+const teacher=new THREE.Group();teacher.position.set(-3.9,0,-4.9);teacher.rotation.y=.3;scene.add(teacher);
+const sph=(r,c,x,y,z,par)=>{const m=new THREE.Mesh(new THREE.SphereGeometry(r,20,16),M(c));m.position.set(x,y,z);par.add(m);return m;};
+const cyl=(rt,rb,h,c,x,y,z,par)=>{const m=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,16),M(c));m.position.set(x,y,z);par.add(m);return m;};
+[-.1,.1].forEach(x=>{cyl(.07,.07,.8,0x2d3748,x,.4,0,teacher);box(.14,.08,.26,0x151a22,x,.04,.05,teacher);});
+cyl(.2,.24,.72,0x1f7a8c,0,1.15,0,teacher);
+const armL=new THREE.Group(),armR=new THREE.Group();armL.position.set(.3,1.46,0);armR.position.set(-.3,1.46,0);
+[armL,armR].forEach(a=>{cyl(.055,.05,.6,0x1f7a8c,0,-.3,0,a);sph(.055,0xf2c9a0,0,-.62,0,a);teacher.add(a);});
+cyl(.05,.05,.1,0xf2c9a0,0,1.55,0,teacher);
+const head=new THREE.Group();head.position.set(0,1.73,0);teacher.add(head);
+sph(.17,0xf2c9a0,0,0,0,head);sph(.185,0x3b2a20,0,.04,-.03,head);sph(.08,0x3b2a20,0,.17,-.12,head);
+[-.06,.06].forEach(x=>{sph(.02,0x111111,x,.02,.16,head);
+  const r=new THREE.Mesh(new THREE.TorusGeometry(.045,.006,8,24),M(0x222222));r.position.set(x,.02,.168);head.add(r);});
+box(.05,.012,.01,0xc0394b,0,-.05,.163,head);
+const tag=document.createElement("canvas");tag.width=512;tag.height=128;
+{const g=tag.getContext("2d");g.fillStyle="#14202e";rr(g,0,0,512,128,40);g.fill();g.fillStyle="#fff";g.font="700 54px system-ui,sans-serif";g.textAlign="center";g.textBaseline="middle";g.fillText("Ms. Tursynova",256,66);}
+const spr=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(tag)}));spr.scale.set(1.2,.3,1);spr.position.set(0,2.2,0);teacher.add(spr);
+teacher.traverse(o=>{if(o.isMesh){o.userData={type:"teacher"};clickable.push(o);}});
+
+// furniture: sofa, coffee table, bookshelf, plants, rug
+box(5,.03,3.2,0x3b4a5a,0,.02,-1.2);box(5,.031,.25,0xe8833a,0,.022,-1.2);
+box(3,.4,1,0x44546a,0,.4,5.1);box(3,.7,.28,0x44546a,0,.85,5.6);
+[-1.6,1.6].forEach(x=>box(.28,.65,1,0x3a4859,x,.5,5.1));box(.7,.15,.7,0xe8833a,-.9,.67,5.15);
+box(1.3,.4,.7,0x222831,0,.2,3.7);box(1.4,.05,.8,0xffffff,0,.42,3.7);
+box(2.6,2.6,.4,0x7a5c3e,-3.6,1.3,5.75);
+for(let r=0;r<4;r++)for(let k=0;k<10;k++)box(.16,.42,.28,new THREE.Color().setHSL(Math.random(),.45,.55).getHex(),-4.7+k*.22,.4+r*.62,5.6);
+function plant(x,z){cyl(.28,.22,.5,0xf2f2f2,x,.25,z,scene);[[0,.85,.3],[.12,1.1,.25],[-.1,.7,.22]].forEach(([dx,y,r])=>sph(r,0x3f9d5a,x+dx,y,z,scene));}
+plant(5.2,-5.2);plant(5.2,5.2);plant(-5.2,5.2);
+
+// look controls (drag / touch / wheel) + quick views
+let yaw=0,pitch=0,yawG=null,pitG=0,drag=false,moved=0,lx=0,ly=0;
+function goTo(y,p=0){yaw=Math.atan2(Math.sin(yaw),Math.cos(yaw));yawG=y;pitG=p;}
+const cv=renderer.domElement;
+cv.addEventListener("pointerdown",e=>{drag=true;moved=0;yawG=null;lx=e.clientX;ly=e.clientY;cv.setPointerCapture(e.pointerId);});
+cv.addEventListener("pointermove",e=>{if(!drag)return;const dx=e.clientX-lx,dy=e.clientY-ly;lx=e.clientX;ly=e.clientY;moved+=Math.abs(dx)+Math.abs(dy);
+  yaw-=dx*.005;pitch=Math.max(-1.2,Math.min(1.2,pitch-dy*.005));});
+cv.addEventListener("pointerup",e=>{drag=false;if(moved<6)pick(e);});
+cv.addEventListener("wheel",e=>{camera.fov=Math.max(35,Math.min(95,camera.fov+e.deltaY*.03));camera.updateProjectionMatrix();},{passive:true});
+addEventListener("resize",()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+document.querySelectorAll("[data-v]").forEach(b=>b.onclick=()=>goTo(+b.dataset.v));
+
+const ray=new THREE.Raycaster(),mouse=new THREE.Vector2();
+function pick(e){
+  mouse.set((e.clientX/innerWidth)*2-1,-(e.clientY/innerHeight)*2+1);
+  ray.setFromCamera(mouse,camera);
+  const h=ray.intersectObjects(clickable)[0];if(!h)return;
+  const u=h.object.userData;
+  if(u.type==="mode")return open(u.mode);
+  if(u.type==="teacher"){say("Hello! I am Ms. Tursynova. Click a card to learn a new word.");$("#info").textContent="Ms. Tursynova: “Hello! Click a card to learn a new word.”";return;}
+  if(!u.anim){u.flip=!u.flip;u.anim=true;u.p=0;u.sw=false;}
+  say(u.en);$("#info").textContent=u.en+" = "+u.kk;
+}
+function loop(){
+  requestAnimationFrame(loop);
+  const t=performance.now()/1000;
+  if(yawG!==null){const d=yawG-yaw;yaw+=d*.08;pitch+=(pitG-pitch)*.08;if(Math.abs(d)<.002)yawG=null;}
+  camera.rotation.set(pitch,yaw,0,"YXZ");
+  words.forEach(p=>{const u=p.userData;if(!u.anim)return;u.p+=.06;
+    p.scale.x=Math.max(.001,Math.abs(Math.cos(u.p*Math.PI)));
+    if(u.p>=.5&&!u.sw){u.sw=true;p.material.map=u.flip?u.back:u.front;p.material.needsUpdate=true;}
+    if(u.p>=1){u.anim=false;p.scale.x=1;}});
+  head.rotation.y=Math.sin(t*.8)*.25;
+  armL.rotation.z=1.9+Math.sin(t*2)*.1;armR.rotation.z=-.12+Math.sin(t*1.3)*.04;
+  renderer.render(scene,camera);
+}
+loop();
+
+/* ============ activities (HTML overlay) ============ */
+const modal=$("#modal"), content=$("#content");
+$("#x").onclick=()=>modal.style.display="none";
+modal.addEventListener("click",e=>{ if(e.target===modal) modal.style.display="none"; });
+document.querySelectorAll("#nav button[data-m]").forEach(b=>b.onclick=()=>open(b.dataset.m));
+function open(m){ ({quiz,fill,speak,list})[m](); modal.style.display="flex"; }
+
+function list(){
+  content.innerHTML=`<h2>📖 Word list</h2><p class="sub">Tap 🔊 to listen.</p>`+
+   WORDS.map(([e,k])=>`<div class="q" style="display:flex;justify-content:space-between;align-items:center"><span><b>${e}</b> — ${k}</span><button class="btn alt" onclick="say('${e}')">🔊</button></div>`).join("");
+}
+
+function quiz(){
+  const items=QUIZ.map(([w,o])=>({w,o:shuffle(o),ans:o[0],pick:null}));
+  const draw=(checked)=>{
+    content.innerHTML=`<h2>📝 Task 1</h2><p class="sub">Choose the correct meaning. / Дұрыс мағынасын таңдаңыз.</p>`+
+    items.map((it,i)=>`<div class="q"><p>${i+1}. ${it.w}</p>`+it.o.map(o=>{
+      let c="opt"; if(checked){ if(o===it.ans)c+=" ok"; else if(o===it.pick)c+=" bad"; } else if(o===it.pick)c+=" sel";
+      return `<button class="${c}" data-i="${i}" data-o="${o.replace(/"/g,'&quot;')}">${o}</button>`; }).join("")+`</div>`).join("")+
+    `<button class="btn" id="chk">Check answers</button><button class="btn alt" id="rst">Try again</button><div id="score"></div>`;
+    if(checked){ const s=items.filter(it=>it.pick===it.ans).length; $("#score").textContent=`Score: ${s} / ${items.length} ${s===items.length?"🎉 Excellent!":"— try again!"}`; }
+    content.querySelectorAll(".opt").forEach(b=>b.onclick=()=>{ if(checked)return; items[b.dataset.i].pick=b.dataset.o; draw(false); });
+    $("#chk").onclick=()=>draw(true); $("#rst").onclick=quiz;
+  }; draw(false);
+}
+
+function fill(){
+  const sel=`<select><option value="">…</option>${shuffle(BANK).map(w=>`<option>${w}</option>`).join("")}</select>`;
+  content.innerHTML=`<h2>✏️ Exercise 2 – Complete the sentences</h2><p class="sub">Қажетті сөзді қойыңыз:</p>
+   <div class="bank"><b>Words:</b> ${BANK.join(", ")}</div>`+
+   FILL.map((f,i)=>`<div class="q">${i+1}. ${f[0]}${sel}${f[1]}</div>`).join("")+
+   `<button class="btn" id="chk">Check answers</button><button class="btn alt" id="rst">Reset</button><div id="score"></div>`;
+  $("#chk").onclick=()=>{ let s=0; content.querySelectorAll("select").forEach((e,i)=>{ const ok=e.value===FILL[i][2]; if(ok)s++; e.className=ok?"ok":"bad"; });
+    $("#score").textContent=`Score: ${s} / ${FILL.length} ${s===FILL.length?"🎉 Great job!":""}`; };
+  $("#rst").onclick=fill;
+}
+
+function speak(){
+  let i=0;
+  const draw=()=>{
+    content.innerHTML=`<h2>🎤 Speaking practice</h2><p class="sub">Жаңа сөздерді қолданып жауап беріңіз. Use the new words in your answer!</p>
+     <div class="bank"><b>Useful words:</b> ${WORDS.map(w=>w[0]).join(", ")}</div>
+     <div class="big">${i+1}. ${SPEAK[i]}</div>
+     <p class="sub">Try: “I would describe myself as … because I am quite …”</p>
+     <button class="btn alt" id="pv">← Back</button><button class="btn alt" id="ls">🔊 Listen</button><button class="btn" id="nx">Next →</button>`;
+    $("#pv").onclick=()=>{ i=(i+SPEAK.length-1)%SPEAK.length; draw(); };
+    $("#nx").onclick=()=>{ i=(i+1)%SPEAK.length; draw(); };
+    $("#ls").onclick=()=>say(SPEAK[i]);
+  }; draw();
+}
+</script>
+</body>
+</html>
